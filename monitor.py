@@ -130,11 +130,17 @@ def notify(title: str, message: str, priority: str = "default", tags: str = "") 
     print(f"[notify] {title} | {message}")
     if DRY_RUN:
         return
-    topic = os.environ["NTFY_TOPIC"]
+    # JSON publishing: HTTP headers can't carry emoji, the JSON body can.
+    prio = {"min": 1, "low": 2, "default": 3, "high": 4, "urgent": 5}.get(priority, 3)
     r = requests.post(
-        f"https://ntfy.sh/{topic}",
-        data=message.encode("utf-8"),
-        headers={"Title": title, "Priority": priority, "Tags": tags},
+        "https://ntfy.sh/",
+        json={
+            "topic": os.environ["NTFY_TOPIC"],
+            "title": title,
+            "message": message,
+            "priority": prio,
+            "tags": [t for t in tags.split(",") if t],
+        },
         timeout=20,
     )
     r.raise_for_status()
@@ -183,13 +189,13 @@ def main() -> int:
             state["alerted"] = "power"
         elif vacuum == ONLINE:
             notify("🔥 Heating offline, power looks OK",
-                   "Vitoconnect is offline but the vacuum is online, so the house has power "
+                   "The heating gateway is offline but the vacuum is online, so the house has power "
                    "and internet. Probably a boiler/Vitoconnect problem, not a power cut.",
                    priority="high", tags="fire")
             state["alerted"] = "heating"
         else:
             notify("⚠️ Heating offline at home",
-                   "Vitoconnect has been offline for several checks. Vacuum status unknown, "
+                   "The heating gateway has been offline for several checks. Vacuum status unknown, "
                    "so it could be a power cut, internet outage or heating problem.",
                    priority="urgent", tags="warning,rotating_light")
             state["alerted"] = "heating-unknown"
