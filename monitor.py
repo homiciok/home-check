@@ -102,9 +102,13 @@ def check_roborock() -> str:
         for v in vacuums:
             print(f"[roborock] {v.get('name')} ({v.get('model')}): isOnline={v.get('isOnline')}")
         return ONLINE if any(v.get("isOnline") for v in vacuums) else OFFLINE
-    except Exception:
-        print("[roborock] check failed:")
-        traceback.print_exc()
+    except Exception as e:
+        if type(e).__name__ == "MiCloudAccessDenied":
+            print("[roborock] Xiaomi refused the login: wrong username/password, or Xiaomi "
+                  "wants a security verification for logins from this location.")
+        else:
+            print("[roborock] check failed:")
+            traceback.print_exc()
         return UNKNOWN
 
 
@@ -149,6 +153,7 @@ def bump(state: dict, key: str, status: str) -> int:
 # --------------------------------------------------------------------------- main
 
 def main() -> int:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)  # first run: no cached state dir yet
     state = load_state()
     heating = check_vicare()
     vacuum = check_roborock()
