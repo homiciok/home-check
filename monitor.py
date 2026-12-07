@@ -74,11 +74,19 @@ def check_vicare() -> str:
         return UNKNOWN
 
 
-def check_roborock() -> str:
+XIAOMI_BACKOFF_HOURS = 24
+
+
+def check_roborock(state: dict) -> str:
     """Return ONLINE / OFFLINE / UNKNOWN for the vacuum. UNKNOWN if not configured."""
     user = os.environ.get("XIAOMI_USERNAME")
     pwd = os.environ.get("XIAOMI_PASSWORD")
     if not user or not pwd:
+        return UNKNOWN
+    paused_until = state.get("xiaomi_paused_until", 0)
+    if time.time() < paused_until:
+        left = (paused_until - time.time()) / 3600
+        print(f"[roborock] skipped: Xiaomi login paused for another {left:.1f} h after a refusal")
         return UNKNOWN
     try:
         from micloud import MiCloud
@@ -88,6 +96,7 @@ def check_roborock() -> str:
             print("[roborock] Xiaomi login failed (wrong password, or Xiaomi wants a "
                   "security verification for this login location)")
             return UNKNOWN
+        state.pop("xiaomi_paused_until", None)  # login worked, clear any pause
         devices = mc.get_devices(country=os.environ.get("XIAOMI_COUNTRY", "de")) or []
         name_filter = os.environ.get("XIAOMI_DEVICE_NAME", "").lower()
         vacuums = [
@@ -107,6 +116,8 @@ def check_roborock() -> str:
             print("[roborock] Xiaomi refused the login: wrong username/password, or Xiaomi "
                   "wants a security verification for logins from this location.")
             xiaomi_login_diagnostics(user, pwd)
+            state["xiaomi_paused_until"] = time.time() + XIAOMI_BACKOFF_HOURS * 3600
+            print(f"[roborock] pausing Xiaomi logins for {XIAOMI_BACKOFF_HOURS} h to let the block clear")
         else:
             print("[roborock] check failed:")
             traceback.print_exc()
@@ -188,7 +199,7 @@ def main() -> int:
     STATE_DIR.mkdir(parents=True, exist_ok=True)  # first run: no cached state dir yet
     state = load_state()
     heating = check_vicare()
-    vacuum = check_roborock()
+    vacuum = check_roborock(state)
     print(f"[result] heating={heating} vacuum={vacuum}")
 
     heat_streak = bump(state, "heating", heating)
