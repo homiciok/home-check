@@ -106,10 +106,36 @@ def check_roborock() -> str:
         if type(e).__name__ == "MiCloudAccessDenied":
             print("[roborock] Xiaomi refused the login: wrong username/password, or Xiaomi "
                   "wants a security verification for logins from this location.")
+            xiaomi_login_diagnostics(user, pwd)
         else:
             print("[roborock] check failed:")
             traceback.print_exc()
         return UNKNOWN
+
+
+def xiaomi_login_diagnostics(user: str, pwd: str) -> None:
+    """Repeat the password step and print ONLY Xiaomi's reason code (logs are public)."""
+    try:
+        import hashlib
+        from micloud import MiCloud
+
+        mc = MiCloud(user, pwd)
+        mc._init_session()
+        sign = mc._login_step1()
+        data = {
+            "sid": "xiaomiio", "hash": hashlib.md5(pwd.encode()).hexdigest().upper(),
+            "callback": "https://sts.api.io.mi.com/sts", "qs": "%3Fsid%3Dxiaomiio%26_json%3Dtrue",
+            "user": user, "_json": "true",
+        }
+        if sign:
+            data["_sign"] = sign
+        r = mc.session.post("https://account.xiaomi.com/pass/serviceLoginAuth2", data=data)
+        j = json.loads(r.text.replace("&&&START&&&", ""))
+        print(f"[roborock] diag: result={j.get('result')!r} code={j.get('code')!r} "
+              f"desc={j.get('desc')!r} needs_verification={bool(j.get('notificationUrl'))} "
+              f"captcha={bool(j.get('captchaUrl'))} securityStatus={j.get('securityStatus')!r}")
+    except Exception as e:
+        print(f"[roborock] diag failed: {type(e).__name__}: {e}")
 
 
 # --------------------------------------------------------------------------- state + notify
